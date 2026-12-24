@@ -31,6 +31,7 @@ const sidebars: SidebarsConfig = {
             'development/external-services',
             'development/webhook-cronjob',
             'development/memory-v2',
+            'development/chat-area',
           ],
         },
         'development/llm-provider',

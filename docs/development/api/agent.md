@@ -313,3 +313,7 @@ curl -X PUT http://localhost:8090/api/v1/reply-strategy \
 ```
 
 ---
+
+## ChatArea 交互与统计
+
+管理面板按 ChatArea 提供交互审计、Session 快照和统计查询。路径、筛选参数与证据撤销见 [ChatArea 交互审计与统计](../chat-area.md)。
