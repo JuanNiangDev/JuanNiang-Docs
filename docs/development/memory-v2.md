@@ -6,7 +6,7 @@ title: Social Memory V2.1
 # Social Memory V2.1
 
 Social Memory V2.1 把聊天窗口、长期事实、关系经历、插件执行结果和 Agent 人格统一为一个可审计、
-可灰度的记忆服务。它不增加模型：形成仍复用现有文本 Provider，向量检索仍使用
+统一的记忆服务。它不增加模型：形成仍复用现有文本 Provider，向量检索仍使用
 `bge-small-zh-v1.5 Q8_0 / 512d`。
 
 ## 隔离规则
@@ -14,7 +14,7 @@ Social Memory V2.1 把聊天窗口、长期事实、关系经历、插件执行�
 | scope | 内容 | 可见范围 |
 |---|---|---|
 | `chat_area:<id>` | 工作窗口、摘要、事实、事件、群文化、插件输出/状态 | 当前群聊或私聊 |
-| `agent:global` | 管理员核心人格、已激活表达风格 | 所有聊天 |
+| `agent:global` | 已激活表达风格、自传记忆（核心人格使用 personality Prompt） | 所有聊天 |
 
 群聊、私聊严格使用 ChatArea UUID 隔离。即使 target ID 相同也不会共享记忆；
 不存在跨群用户档案。同一个群里，成员级 `profile/relationship/episode` 也只会在
@@ -53,7 +53,7 @@ expired。dormant 保留完整审计原文，不把“一字加省略号”的�
 | `group_culture` | 群称呼、黑话、协作习惯 | 三个消费者按各自白名单读取 |
 | `state/fact` | 有效状态与槽位事实 | 主 Agent；分类器使用更窄白名单 |
 
-Agent 全局人格分为 `core`、`learned_style` 和 `autobiographical`。自传背景只能由
+Agent 人格中，核心部分使用 Prompt `personality`；Memory 只管理 `learned_style` 和 `autobiographical`。自传背景只能由
 管理员维护；formation 不能从聊天生成或改写全局人格。关系记忆属于当前 ChatArea，
 不会跨群共享。
 
@@ -78,7 +78,7 @@ RAG 与 Provider 故障不会阻断聊天：召回在消费者 deadline 内降�
 
 启用 V2 的 ChatArea 使用 formation 队列生成工作摘要和有来源的记忆条目。默认累计 20 条尚未处理、允许提取的消息后可以立即运行。低于阈值时，任务默认等待约 120 秒。管理员运行 `/system memory compact` 可将当前会话的待处理任务提前。命令返回的是排队结果，后台 worker 负责调用模型和持久化。
 
-一次压缩只标记已读取的工作窗口快照。模型运行期间新追加的消息留给后续任务，工作窗口按配置的容量和 TTL 保留。V1 的自动压缩设置只对尚未启用 V2 的 ChatArea 生效。
+一次压缩只标记已读取的工作窗口快照。模型运行期间新追加的消息留给后续任务，工作窗口按配置的容量和 TTL 保留。V1 自动压缩链路已移除，所有区域按 V2 策略形成。
 
 ### 从反馈学习应答方式
 
@@ -105,7 +105,7 @@ Web 侧栏的 **Agent Memory V2** 页面支持：
 - pin/unpin、生成纠正版本、按 ChatRecord 撤销原文证据并级联失效；
 - 按 PPID、execution ID 和 kind 筛选插件记忆；
 - 修改全局/ChatArea policy；
-- 管理核心人格、learned-style 候选和 autobiographical 背景；
+- 在 Prompt 页管理核心人格、表达风格候选和自传；
 - 按 PPID 设置单插件工作/长期策略覆盖，并查询 execution 审计链；
 - ChatArea 遗忘、namespace 重建、outbox 查看与手工重试；
 - 查看 V1 导入数量以及 formation/outbox 是否收敛。
@@ -114,20 +114,11 @@ Web 侧栏的 **Agent Memory V2** 页面支持：
 `plugin_output=none` 任一个都会阻止写入；自动提取则要求 manifest、插件级覆盖和
 ChatArea policy 都允许 `extract`。
 
-旧 Memory 页面和 sync-rag API 在过渡期继续保留，但已进入 deprecated 阶段。
+旧 `/memory` 前端路径重定向到 `/memory-v2`，V1 API、双写与灰度配置已移除。
 
-## 灰度与回滚
+## 升级与运行
 
-| 环境变量 | 默认 | 说明 |
-|---|---:|---|
-| `MEMORY_V2_ENABLED` | `true` | V2 总开关；false 回退 V1 |
-| `MEMORY_V2_SHADOW` | `false` | 非灰度聊天只观察并记录新旧召回差异，不注入模型 |
-| `MEMORY_V2_ALLOWLIST` | 空 | 逗号分隔的 ChatArea UUID allowlist |
-| `MEMORY_V2_PERCENT` | `100` | 按 ChatArea UUID 稳定哈希的放量比例 |
-| `MEMORY_V1_WRITE_ENABLED` | `true` | false 停止旧窗口写入及 V1 自动压缩。V2 会话使用 formation 队列 |
-
-推荐顺序：shadow → allowlist → 小比例 → 全量 → 停 V1 写入。旧表至少只读保留
-一个版本且不少于 30 天；回滚只切开关，不删除 V2 表或 namespace。
+V2 总是装配，失败时阻止启动；各区域由 policy 管理启停。升级请按 [迁移指南](memory-v2-upgrade.md) 运行 CLI，旧表只读保留。核心人格归属 Prompt 的 personality 类型，Memory 人格仅接受表达风格、自传，不会再次注入 core。
 
 ## 数据安全
 
