@@ -386,3 +386,8 @@ V1 配置与 sync-rag API 已移除。Memory V2 使用 Postgres 事务 outbox �
 | 前端未构建（`index.html` 缺失） | 200 + 引导提示页（"请先构建前端"） |
 
 实现：`internal/web/web.go::SPAHandler(webDir)`，在 `engine.New` 中通过 `h.NoRoute(...)` 注册；不嵌入二进制，磁盘上 `WEB_DIR`（默认 `web/dist`）为准；开发期 Vite `:3000` 代理 `/api`→`:8090`，Go 的 fallback 不会被触发。
+
+
+## 群聊主动活跃
+
+管理员接口位于 `/group-mgr/activity/`：`GET/PUT config`、`GET groups`、`GET records`、`GET records/{id}` 与 `GET actions`。配置独立于违规检测，默认关闭；记录终态区分发送、静默、取消、失败及未知。详情与操作流水按原文证据撤销状态投影。完整参数、表结构和升级说明见 [群聊主动活跃与群管理记忆](../group-activity.md)。

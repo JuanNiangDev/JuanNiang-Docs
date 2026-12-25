@@ -33,6 +33,7 @@ const sidebars: SidebarsConfig = {
             'development/memory-v2',
             'development/memory-v2-upgrade',
             'development/chat-area',
+            'development/group-activity',
           ],
         },
         'development/llm-provider',
