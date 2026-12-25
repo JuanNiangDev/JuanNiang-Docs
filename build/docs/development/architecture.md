@@ -89,21 +89,21 @@ classDiagram
   class SandboxConfig { uint ID; string BaseURL; string APIKey; int Timeout; bool IsActive }
   class ChatArea { string ID; AreaType AreaType; int64 TargetID }
   class Session { string ID; string Model; int64 TokenUsage; JSONMap MetaData }
-  class ShortTermMemory { string ID; int WindowSize; bool AutoCompact }
-  class LongTermMemory { string ID; int HotAreaSize; int HotMemoryTTL }
-  class LongTermMemoryItem { string ID; string Content; []byte Embedding; JSONMap Metadata }
+  class MemoryPolicy { string ID; int WorkingWindow; bool Enabled }
+  class MemoryWorkingState { string ID; string Summary; int64 CoveredChatRecordID }
+  class MemoryItem { string ID; string Kind; string Content; string Status; string FactKey }
   class ChatRecord { int64 ID; int64 UserID; string Role; string Content; int TokenCount; JSONMap ToolCalls }
   class ACLRule { int64 ID; ACLScope Scope; ACLPermission Permission; ACLTargetType TargetType; JSONSlice UserIDs }
   class CronJob { string ID; string CronExpr; string Message; string MessageType; int64 TargetID; bool IsActive; time Time LastRunAt }
   class ReplyStrategyConfig { string ID; ReplyStrategy Strategy; float64 RelevanceThreshold; string BotName; bool StripMarkdown; bool AgentLite; string RelevancePrompt; string RelevanceModel; string JudgeFailPolicy }
   class Plugin { string ID; string Name; string Version; string Path; JSONMap Config; bool IsActive }
-  class SkillMemory { string ID; string Content }
+  class AgentPersonaItem { string ID; string Layer; string Content; string Status }
   class KnowledgeItem { string ID; string Title; string Content; JSONSlice Keywords; string KeywordStatus }
 
   ChatArea "1" --|> "1" Session
-  ChatArea "1" --|> "1" ShortTermMemory
-  ChatArea "1" --|> "1" LongTermMemory
-  LongTermMemory "1" --|> "N" LongTermMemoryItem
+  ChatArea "1" --|> "1" MemoryPolicy
+  ChatArea "1" --|> "1" MemoryWorkingState
+  ChatArea "1" --|> "N" MemoryItem
   ChatArea "1" --|> "N" ChatRecord
   ChatArea "1" --|> "N" ACLRule : "按 scope 分组"
 ```
@@ -117,13 +117,13 @@ classDiagram
 - **Prompt `IsSystem`**：启动时 `EnsureSystemPrompt` 幂等播种 `__system_locked__`，强制拼接（顺序 SystemLocked → system → personality → custom）。
 - **Plugin `Manifest.System`**：系统插件三层守卫（Manifest.System + `PluginEngine.IsSystem()` + Service 层 Toggle/Delete）禁删/禁停。
 - **`CronJob`**：不与 ChatArea 建外键；触发时由 `cronjob.Manager` 构造合成 `adapter.Event{PostType:"cronjob", IsCronJob:true}` 经 `CronJobEvents` channel 注入事件循环。
-- **`SkillMemory`**：全局技能记忆单例（`id="global"`），存储从对话中提取的技能/知识/黑话。Compact 时由 LLM 自动更新，写回 Postgres。
+- **旧 `skill_memories`**：只读迁移来源，CLI 导入为未激活的表达风格候选；运行时不再使用。
 - **`KnowledgeItem`**：SQL 知识库条目，存入时由 Agent 异步提取 `Keywords`（`keyword_status`: pending→ready/failed）；对话前 `buildKnowledgeContext` **首选 RAG 语义检索**（命中按分数注入 ≤5 条），未配置/失败/无命中降级为关键词命中 + 内容 ILIKE 匹配（LRU 50 条缓存）。
 
 ## 状态管理
 
 - **持久化状态** → Postgres（39 张表）
-- **缓存状态** → Redis（短期记忆滑动窗口 `shortterm:msgs:<areaID>`、PubSub 任务结果通知、插件/Agent 任意 KV/Hash）
+- **缓存状态** → Redis（短期记忆滑动窗口 `memory:v2:working:<areaID>`、PubSub 任务结果通知、插件/Agent 任意 KV/Hash）
 - **插件数据隔离** → Cache 键以 `pluggin:<name>:` 前缀命名空间隔离（注意：`database.query` 当前未真正应用前缀，是 `prefixSQL` 桩）
 - **例外** → Lua 插件配置由 `data/pluggins/<name>/pluggin.yaml` 管理（非 DB，便于 bind-mount 跨镜像保留）
 - **可插拔服务** → T2I / Sandbox 未配置时自动返回未启用提示；启用时由 API 层 `OnUpdateT2I`/`OnUpdateSandbox` 回调热注入 HagoCenter 与 Service 共享的 `*Client` 指针
@@ -162,7 +162,7 @@ flowchart LR
 |------|------|------|
 | `provider` | `provider.go` | OpenAI 兼容 `/v1/chat/completions`（流式 SSE）、`Vision`（inline base64）；`ProviderGroup` 同类型单 Active 管理 |
 | `mcp` | `mcp.go` | `mark3labs/mcp-go` SSE 客户端；`MCPGroup` 聚合连接 + `ListTools`/`CallTool`（MCP 可覆盖 builtin 同名工具） |
-| `memory` | `memory.go` + `shortterm`/`longterm`/`skillmem` | 四层记忆：短期(Redis 滑窗, 默认100条, 自动Compact) / 长期(Postgres + 内存 LRU HotArea) / 技能记忆(SkillMemory, Compact 时 LLM 自动提取) / 会话记录(Postgres 审计) |
+| `internal/memory` | runtime → service → dao/cache | Memory V2：区域隔离、原子事实与社交经验、形成与衰减、可靠索引 outbox。核心人格归属 Prompt，chat_records 是审计证据 |
 | `prompt` | `prompt.go` | `PromptManager` + 系统锁定提示词 `EnsureSystemPrompt` 幂等播种 + `BuildFullContext`（工具感知不拼入提示词，由 Eino tools 参数提供） |
 | `session` | `session.go` | `SessionManager`：`GetOrCreate` / `AppendRecord`(Postgres) / `UpdateTokenUsage` |
 | `skill` | `skill.go` | `SkillEngine.Match(input)` 按关键词 / 正则 / priority 匹配首个激活技能 |
@@ -335,13 +335,13 @@ flowchart TD
   M7 --> M8["buildKnowledgeContext: RAG 语义检索首选,<br/>降级关键词 + ILIKE 匹配, 限 5 条<br/>event.go:415"]
   M8 --> M9["buildStickerContext: 表情包标签 + 常用表情拼入指令"]
   M9 --> M10["einoMsgs 组装: system → sessionCtx → Skill: → 短期记忆 → user<br/>event.go:418-437"]
-  M10 --> M11["AddShortTermMessage + Session.AppendRecord (Postgres 解耦)<br/>event.go:440-447"]
+  M10 --> M11["MemoryV2.ObserveTurn + Session.AppendRecord (Postgres 解耦)<br/>event.go:440-447"]
   M11 --> M12["读 ReplyStrategy + WithMsgSessionCtx + DeferredSendQueue 入队<br/>event.go:450-483"]
   M12 --> M13["adk.NewRunner(ctx).Run(ctx, einoMsgs)<br/>event.go:491-520<br/>Eino ADK ReAct 循环 (工具同步完成, 累计 token)"]
   M13 --> M14["deferredSends.Flush 统一发送<br/>event.go:545"]
   M14 --> M15{"非空内容且未投递当前会话?"}
   M15 -->|否| M16["Session.RecordTokenUsage<br/>event.go:526-530"]
-  M15 -->|是| M17["群聊检查 isSilenceResponse 静默短语 → drop<br/>sendReply + recordChat + AddShortTermMessage<br/>event.go:571-584"]
+  M15 -->|是| M17["群聊检查 isSilenceResponse 静默短语 → drop<br/>sendReply + recordChat + MemoryV2.ObserveTurn<br/>event.go:571-584"]
   M17 --> M16
 ```
 
@@ -561,10 +561,10 @@ sequenceDiagram
   CM->>HM: handleMessage
   HM->>HM: GetOrCreate ChatArea/Session
   HM->>HM: filterBlockedEvents 黑名单过滤 (管理员不豁免)
-  HM->>HM: Skills.Match + Memory + SkillMemory<br/>(长期记忆 RAG 语义召回)
+  HM->>HM: Skills.Match + MemoryV2.Recall（当前区域与参与成员）
   HM->>HM: Prompt.BuildFullContext<br/>(SystemLocked + 长期记忆 + skillMemory)<br/>工具感知交由 Eino tools 参数
   HM->>HM: buildKnowledgeContext (RAG 语义检索首选)
-  HM->>HM: AddShortTermMessage(Redis) + AppendRecord(Postgres)
+  HM->>HM: MemoryV2.ObserveTurn(Redis) + AppendRecord(Postgres)
   HM->>EA: EinoAgent.Run (ReAct 循环, MaxIterations=20)
   EA->>EA: LLM.Chat → 工具调用(同步) → 循环
   EA-->>HM: agentResult (文本回复)
@@ -608,7 +608,7 @@ flowchart TD
 - 学习闭环：LLM 判 black → 黑名单语录（Postgres + RAG 双写），判 white → 白名单语录；异步 goroutine 串行写入（`learnMu`），幂等去重 + 每集合 2000 条上限；RAG 未配置静默跳过（`rag_synced` 仅真实写入成功才置 true）
 - 系统命令：`/groupstats`、`/白名单`、`/豁免`、`/解除豁免`、`/取消豁免`（后注册覆盖插件同名命令，仅管理员）；**/豁免 按群清除违规记录**（不清其他群的三级惩罚阶梯），白名单为全局豁免
 - Web API：`/group-mgr/*`（config/phrases/samples/violations/whitelist/admins/stats/test），详见 [Web API：功能模块](api/features.md)
-- **GC 功能**：长期记忆 GC（默认 7 天，`LongTermMemory.GCIntervalDays` 面板可配）清理最近周期未召回的 5 条（PG + RAG 双删）；白名单语录 GC（默认 7 天，`white_gc_interval_days` 面板可配）清理未命中的 5 条（PG + RAG 双删）
+- **GC 功能**：Memory V2 GC 依据区域策略执行强度衰减、休眠与过期，并通过 outbox 更新索引；白名单语录 GC（默认 7 天，`white_gc_interval_days` 面板可配）清理未命中的 5 条（PG + RAG 双删）
 - 健壮性：LLM 批量判定提示词带 `<USER_TEXT>` 定界符与指令忽略声明（防注入），输出格式契约由代码内提示词固定（不依赖外部 `LLMPrompt` 是否被改）；LLM 请求失败/裁决非法时 fail-closed（有硬信号直罚，否则放行）；违规计数/统计为数据库级原子自增（并发不丢）；群成员管理员判断走 Adapter 带缓存查询（正 10min / 负 60s）；词条软删后重建同名由部分唯一索引 + 软删行复活保障
 
 ### ReviewGate：发送前审核闸门
@@ -902,7 +902,7 @@ local id, err = jn.t2i.generate("<h1>Hello</h1>")
 
 ## 数据隔离
 
-- **Cache**：所有 `cache.*` 操作自动加 `pluggin:<name>:` 前缀，插件间键不冲突，且无法读写 Agent 的 `session:`/`shortterm:` 前缀。
+- **Cache**：所有 `cache.*` 操作自动加 `pluggin:<name>:` 前缀，插件间键不冲突，且无法读写 Agent 的 `session:`/`memory:v2:` 前缀。
 - **Database**：`database.query/exec` 跑在**共享库**上，`prefixSQL` 桩当前未应用 `pluggin_<name>_` 前缀；请谨慎授 `database` 权限（⚠ 任意 SQL，可在插件侧加自己的表前缀）。
 - **插件配置**：`data/pluggins/<name>/pluggin.yaml` 在磁盘，不进 DB（除非 DB `plugins` 表存元数据镜像）。
 
@@ -911,3 +911,5 @@ local id, err = jn.t2i.generate("<h1>Hello</h1>")
 - 仅对受信插件授予 `database` 权限
 - 对从社区上传的 ZIP 插件先审阅 Lua 源码再 Deploy
 - 系统插件 `system` 提供 `/system provider switch`、`/system memory compact` 等管理命令，需要 admin 操作（受 ACL 与 OneBot11 Adapters 的 Admins 双重保护）
+
+> 当前记忆与人格实现见 [Memory V2 升级与 Prompt V2](memory-v2-upgrade.md)；旧 Memory V1 调用栈已下线。

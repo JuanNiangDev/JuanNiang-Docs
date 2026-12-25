@@ -365,3 +365,6 @@ WantedBy=multi-user.target
 **Q: 想只换前端不重编 Go？** A: 可以——前端是磁盘文件，`WEB_DIR` 指向新 `web/dist` 即可；二进制不嵌入它。
 
 **Q: `internal/core/handler/` 是什么？** A: 当前为空目录占位，天真以为有 handler 包会失望；核心逻辑在 `dao`/`acl`/`cache` 里。
+## 记忆旧版本升级
+
+新版本只提供 Memory V2，启动前使用 `--migrate-memory-v2 --dry-run` 预览，再正式迁移。旧记忆专属表保留为只读归档。详细步骤见 [Memory V2 升级与 Prompt V2](development/memory-v2-upgrade.md)。
