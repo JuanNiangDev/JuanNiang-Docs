@@ -97,29 +97,9 @@ MCP（Model Context Protocol，SSE 传输）服务器配置 CRUD，支持运行�
 
 ## 3. Memory
 
-短期/长期记忆**配置**管理（按 ChatArea）。短期消息实际存 Redis，长期条目存 Postgres，本组接口只管理配置元数据。
+Memory V1 API 已移除。通过 CLI `--migrate-memory-v2` 转换旧配置和历史数据，前端 `/memory` 重定向至 `/memory-v2`。核心人格归属 Prompt 的 `personality` 类型。
 
-### GET /memory/:chatAreaID/short-term
-获取短期记忆配置，不存在则自动创建（`window_size=100, auto_compact=true`）。
-
-**data** `ShortTermMemoryResp`: `id`、`chat_area_id`、`window_size` int、`auto_compact` bool、`created_at`。
-
-### PUT /memory/:chatAreaID/short-term
-更新短期记忆配置，同步运行时 MemoryGroup。
-
-**Body**: `window_size` int、`auto_compact` bool（均必填）。**data** `ShortTermMemoryResp`。
-
-### GET /memory/:chatAreaID/long-term
-获取长期记忆配置，不存在自动创建（`hot_area_size=10, hot_memory_ttl=86400`）。
-
-**data** `LongTermMemoryResp`: `id`、`chat_area_id`、`hot_area_size` int、`hot_memory_ttl` int（秒）、`created_at`。
-
-### PUT /memory/:chatAreaID/long-term
-更新长期记忆配置。
-
-**Body**: `hot_area_size` int、`hot_memory_ttl` int（均必填）。**data** `LongTermMemoryResp`。
-
----
+Memory V2 提供区域策略、条目、来源、插件策略、形成与索引队列管理。接口详见本页「Prompt V2 与证据接口」及 [迁移指南](../memory-v2-upgrade.md)。
 
 ## 4. Prompts
 
@@ -287,3 +267,23 @@ curl -X PUT http://localhost:8090/api/v1/reply-strategy \
 ```
 
 ---
+
+## ChatArea 交互与统计
+
+管理面板按 ChatArea 提供交互审计、Session 快照和统计查询。路径、筛选参数与证据撤销见 [ChatArea 交互审计与统计](../chat-area.md)。
+
+### Prompt V2 与证据接口
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET/POST | `/memory-v2/persona` | 列表/创建表达风格、自传候选 |
+| GET/PUT/DELETE | `/memory-v2/persona/:id` | 详情/修改/软删除；核心人格不接受 |
+| PUT | `/memory-v2/persona/:id/toggle` | `{is_active}` 激活/停用 |
+| GET | `/memory-v2/plugin-policies/catalog` | 已安装、停用及卸载后留存策略；返回 manifest、override、current 与策略来源 |
+| PUT | `/memory-v2/plugin-policies/:ppid` | 保存覆盖，不得突破 manifest 或区域策略限制 |
+| GET | `/chat-areas/:id/evidence` | 全部新旧原文的分页脱敏投影 |
+| GET | `/chat-areas/:id/evidence/:recordID` | 同时校验区域和记录 ID 的详情 |
+| POST | `/chat-areas/:id/evidence/:recordID/forget` | 撤销原文，级联派生记忆、摘要及审计投影 |
+| GET | `/memory-v2/status` | 最近 CLI 运行、导入数量、形成及索引队列 |
+
+证据列表支持 `source=user/agent/plugin/groupmgr/legacy`、`status=visible/revoked`、RFC3339 `from/through`（左闭右开）、`limit=1..100` 和非负 `offset`。正文与工具摘要先脱敏再限长；敏感内容仅元数据，已撤销记录正文屏蔽。证据不是仅从 memory_sources 反查的子集，也不受历史归档切换点截断。

@@ -12,9 +12,13 @@ This file contains links to documentation sections following the llmstxt.org sta
 - [Web API：适配器与会话](https://docs.juan.team/docs/development/api/infra.md): OneBot11 反向 WebSocket 适配器状态查询与配置更新。
 - [Web API：接口约定与系统状态](https://docs.juan.team/docs/development/api/intro.md): **Base URL:** `http://localhost:8090/api/v1`
 - [架构与设计（项目细节）](https://docs.juan.team/docs/development/architecture.md): 本文档整合 JuanNiang-Neo 的架构、调用栈、EventLoop 与插件系统，作为二次开发与运维理解的核心参考。
+- [ChatArea 交互审计与统计](https://docs.juan.team/docs/development/chat-area.md): 每个群聊和每个私聊都有独立的 `ChatAreaID`。即使群号和用户 QQ 号相同，两个区域也各自拥有 Session、交互、记忆和统计。
 - [JuanNiang-Neo 项目开发文档](https://docs.juan.team/docs/development.md): 本文档面向二次开发者，整合原 `docs/implementation.md`、`docs/dev/guidance.md`、`docs/dev/provider.md` 中对开发最有价值的内容，按"该读什么、该改什么、不该动什么"组织。代码为准；与 `docs/` 冲突时以代码为准。
 - [外部服务接入细节](https://docs.juan.team/docs/development/external-services.md): 本文档集中说明 JuanNiang-Neo 如何接入外部服务：LLM Provider、MCP、Postgres、Redis、T2I、Sandbox、RAG。每节给出：包路径、客户端构造方式、运行时热更新机制、可配置项与启停语义，以及与 HagoCenter / Service 插件的关系。
+- [群聊主动活跃与群管理记忆](https://docs.juan.team/docs/development/group-activity.md): 控制台「群管理 → 活跃群聊」提供独立策略。升级时默认关闭，不依赖违规检测的开关或排除群名单。开启后覆盖当前已加入的群；如只验证少量群，先将其他群加入本页排除名单。
 - [多协议 LLM Provider 适配实施方案](https://docs.juan.team/docs/development/llm-provider.md): > 状态：待评审（未实施）
+- [Memory V2 升级与 Prompt V2](https://docs.juan.team/docs/development/memory-v2-upgrade.md): 本版本只运行 `internal/memory`。Postgres 保存事实、来源、策略、形成任务和索引 outbox；Redis 是可丢失的 V2 工作窗口；RAG 是可重建索引。`chat_records` 是审计证据，Session 保存区域元数据与用量，两者不等于 Agent 记忆。
+- [Social Memory V2.1](https://docs.juan.team/docs/development/memory-v2.md): Social Memory V2.1 把聊天窗口、长期事实、关系经历、插件执行结果和 Agent 人格统一为一个可审计、
 - [本地开发环境](https://docs.juan.team/docs/development/setup.md): 本文面向想在本地搭建开发环境、修改 JuanNiang-Neo 主项目的开发者。
 - [Webhook 与 CronJob 使用文档](https://docs.juan.team/docs/development/webhook-cronjob.md): 本文档说明 JuanNiang-Neo 的两种"主动消息"机制。
 - [注册 GitHub 账号](https://docs.juan.team/docs/git/account.md): 1. 打开浏览器，访问 https://github.com
@@ -36,6 +40,7 @@ This file contains links to documentation sections following the llmstxt.org sta
 - [Lua API 参考](https://docs.juan.team/docs/plugins/api-reference.md): JuanNiang-Neo 暴露给 Lua 插件的 API 函数。**可用性由 `pluggin.yaml` 中 `permissions` 控制**。
 - [插件引擎实现细节](https://docs.juan.team/docs/plugins/engine.md): ```go
 - [示例插件](https://docs.juan.team/docs/plugins/examples.md): 学习插件开发最快的方式是读真实代码。JuanNiang 提供两套示例：
+- [插件记忆](https://docs.juan.team/docs/plugins/memory.md): 插件成功发送的结果可以进入实际目标 ChatArea 的工作记忆，让 Agent 知道“机器人
 - [插件开发常见坑](https://docs.juan.team/docs/plugins/pitfalls.md): 1. **QQ 号是 number 而非 string**：`send_private_msg("10086", ...)` 无效，Lua 字符串无法转 Go int64
 - [插件开发指南（快速开始）](https://docs.juan.team/docs/plugins/quickstart.md): 本文档整合 JuanNiang-Neo Lua 插件的开发流程、API 参考与引擎实现细节，是二次开发插件的完整参考。插件系统的架构概览见 [架构文档](../development/architecture.md#四插件系统)。
 - [官方插件仓库（JuanNiang-Plugins）](https://docs.juan.team/docs/plugins/repo.md): > 仓库地址：[https://github.com/JuanNiangDev/JuanNiang-Plugins](https://github.com/JuanNiangDev/JuanNiang-Plugins)
